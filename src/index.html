@@ -3,13 +3,13 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-      <title>Markdown Viewer</title>
+      <title>Code3M Markdown Viewer</title>
       <link rel="stylesheet" href="styles.css">
 </head>
 <body>
     <div class="md-viewer">
         <header class="md-viewer-header" id="header">
-            <h1 id="filename">Markdown Viewer</h1>
+            <h1 id="filename">(no file loaded)</h1>
             <button class="md-viewer-btn" id="open-btn">Open File</button>
         </header>
 
@@ -57,8 +57,31 @@
                   };
                  reader.onerror = function () {
                      alert("Could not read file.");
-                  };
+                 };
                  reader.readAsText(file);
+              }
+
+             async function openPendingTauriFile() {
+                 const tauri = window.__TAURI__;
+                 if (!tauri || !tauri.core || !tauri.core.invoke) return;
+
+                 try {
+                     const file = await tauri.core.invoke("open_pending_file");
+                     if (file) {
+                         showContent(file.text, file.name);
+                     }
+                  } catch (err) {
+                     alert(String(err || "Could not read file."));
+                  }
+              }
+
+             function listenForTauriFileOpens() {
+                 const tauri = window.__TAURI__;
+                 if (!tauri || !tauri.event || !tauri.event.listen) return;
+
+                 tauri.event.listen("markdown-file-open-requested", function () {
+                     openPendingTauriFile();
+                  });
               }
 
              // Drop events
@@ -89,6 +112,9 @@
             fileInput.addEventListener("change", function () {
                 readFile(fileInput.files[0]);
             });
+
+            listenForTauriFileOpens();
+            openPendingTauriFile();
 
              // Global drag-and-drop (prevent default to allow dropping on page)
              if (FEATURE_FLAG_DRAG_AND_DROP) {
