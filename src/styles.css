@@ -6,6 +6,8 @@
     --accent-hover: #0258b9;
     --drop-bg: #f6f8fa;
     --error-color: #cb2431;
+    --search-match-color: #fff2a8;
+    --search-current-color: #ffb84d;
 }
 
 * {
@@ -65,6 +67,64 @@ body {
     background: var(--accent-hover);
 }
 
+.md-viewer-search {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 16px;
+    border-bottom: 1px solid var(--border-color);
+    background: var(--drop-bg);
+}
+
+.md-viewer-search[hidden] {
+    display: none;
+}
+
+.md-viewer-search label {
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.md-viewer-search input {
+    flex: 1;
+    min-width: 120px;
+    padding: 5px 8px;
+    color: var(--text-color);
+    background: var(--bg-color);
+    border: 1px solid var(--border-color);
+    border-radius: 5px;
+    font: inherit;
+}
+
+.md-viewer-search button {
+    padding: 5px 10px;
+    color: var(--text-color);
+    background: var(--bg-color);
+    border: 1px solid var(--border-color);
+    border-radius: 5px;
+    cursor: pointer;
+    font: inherit;
+    font-size: 13px;
+}
+
+.md-viewer-search button:hover {
+    border-color: var(--accent-color);
+}
+
+.md-viewer-search-status {
+    min-width: 74px;
+    color: #6a737d;
+    font-size: 12px;
+    white-space: nowrap;
+}
+
+.md-viewer-search .md-viewer-search-close {
+    padding: 2px 7px;
+    font-size: 18px;
+    line-height: 1.2;
+}
+
 /* Drop zone */
 .md-viewer-dropzone {
     display: flex;
@@ -119,6 +179,19 @@ body {
 
 .md-viewer-content.visible {
     display: block;
+}
+
+.md-viewer-search-match {
+    padding: 0 1px;
+    color: inherit;
+    background: var(--search-match-color);
+    border-radius: 2px;
+}
+
+.md-viewer-search-match.active {
+    background: var(--search-current-color);
+    outline: 2px solid var(--accent-color);
+    outline-offset: 1px;
 }
 
   .md-viewer-content pre {
@@ -267,6 +340,16 @@ body {
 
   .md-viewer-file-input {
    display: none;
+}
+
+@media (max-width: 640px) {
+    .md-viewer-search {
+        flex-wrap: wrap;
+    }
+
+    .md-viewer-search input {
+        min-width: 0;
+    }
 }
 
 .md-viewer-license {

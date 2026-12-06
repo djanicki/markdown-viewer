@@ -107,6 +107,13 @@ pub fn run() {
         .manage(PendingFile::new(first_cli_file_path()))
         .invoke_handler(tauri::generate_handler![open_pending_file, get_license_text])
         .setup(|app| {
+            let find_item = MenuItem::with_id(
+                app,
+                "find",
+                "Find...",
+                true,
+                Some("CmdOrCtrl+F"),
+            )?;
             let license_item = MenuItem::with_id(app, "license", "License", true, None::<&str>)?;
             let repository_item = MenuItem::with_id(
                 app,
@@ -116,10 +123,19 @@ pub fn run() {
                 None::<&str>,
             )?;
             let menu = Menu::default(app.handle())?;
+            let edit_menu = menu
+                .items()?
+                .into_iter()
+                .find_map(|item| {
+                    let submenu = item.as_submenu()?;
+                    (submenu.text().ok().as_deref() == Some("Edit")).then(|| submenu.clone())
+                })
+                .ok_or_else(|| std::io::Error::other("Default Edit menu is missing"))?;
             let help_menu = menu
                 .get(HELP_SUBMENU_ID)
                 .and_then(|item| item.as_submenu().cloned())
                 .ok_or_else(|| std::io::Error::other("Default Help menu is missing"))?;
+            edit_menu.append(&find_item)?;
             help_menu.append(&license_item)?;
             help_menu.append(&repository_item)?;
             app.set_menu(menu)?;
@@ -134,7 +150,9 @@ pub fn run() {
             Ok(())
         })
         .on_menu_event(|app, event| {
-            if event.id() == "license" {
+            if event.id() == "find" {
+                let _ = app.emit("show-find", ());
+            } else if event.id() == "license" {
                 let _ = app.emit("show-license", ());
             } else if event.id() == "github-repository" {
                 if let Err(error) = open_github_repository() {
