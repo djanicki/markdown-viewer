@@ -13,6 +13,15 @@
             <button class="md-viewer-btn" id="open-btn">Open File</button>
         </header>
 
+        <form class="md-viewer-search" id="search-bar" role="search" hidden>
+            <label for="search-input">Find in document</label>
+            <input id="search-input" type="search" autocomplete="off" spellcheck="false">
+            <button type="submit">Find</button>
+            <button type="button" id="search-next">Next</button>
+            <span class="md-viewer-search-status" id="search-status" aria-live="polite" aria-atomic="true"></span>
+            <button type="button" class="md-viewer-search-close" id="search-close" aria-label="Close search">&times;</button>
+        </form>
+
           <main class="md-viewer-dropzone" id="dropzone">
               <div class="md-viewer-dropzone-inner">
                   <svg class="md-viewer-dropzone-icon" viewBox="0 0 16 16" fill="currentColor" xmlns="http://www.w3.org/2000/svg">

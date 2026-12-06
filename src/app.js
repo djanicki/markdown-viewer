@@ -1,126 +1,312 @@
 (function () {
-             // Feature flag: set to true to re-enable drag-and-drop file loading
-             const FEATURE_FLAG_DRAG_AND_DROP = false;
+    "use strict";
 
-             const dropzone = document.getElementById("dropzone");
-             const content = document.getElementById("content");
-             const header = document.getElementById("header");
-             const filenameEl = document.getElementById("filename");
-             const fileInput = document.getElementById("file-input");
-             const openBtn = document.getElementById("open-btn");
-             const licenseDialog = document.getElementById("license-dialog");
-             const licenseText = document.getElementById("license-text");
-             const licenseClose = document.getElementById("license-close");
+    // Feature flag: set to true to re-enable drag-and-drop file loading.
+    const FEATURE_FLAG_DRAG_AND_DROP = false;
 
-             function showContent(text, name) {
-                 dropzone.style.display = "none";
-                 header.classList.add("visible");
-                 content.classList.add("visible");
-                 filenameEl.textContent = name || "Document";
-                 content.innerHTML = window.parseMarkdown(text);
-              }
+    const dropzone = document.getElementById("dropzone");
+    const content = document.getElementById("content");
+    const header = document.getElementById("header");
+    const filenameEl = document.getElementById("filename");
+    const fileInput = document.getElementById("file-input");
+    const openBtn = document.getElementById("open-btn");
+    const searchBar = document.getElementById("search-bar");
+    const searchInput = document.getElementById("search-input");
+    const searchNext = document.getElementById("search-next");
+    const searchStatus = document.getElementById("search-status");
+    const searchClose = document.getElementById("search-close");
+    const licenseDialog = document.getElementById("license-dialog");
+    const licenseText = document.getElementById("license-text");
+    const licenseClose = document.getElementById("license-close");
+    const isMacOS = navigator.platform.toUpperCase().includes("MAC");
 
-             function readFile(file) {
-                 if (!file) return;
-                 const reader = new FileReader();
-                 reader.onload = function (e) {
-                     showContent(e.target.result, file.name);
-                  };
-                 reader.onerror = function () {
-                     alert("Could not read file.");
-                 };
-                 reader.readAsText(file);
-              }
+    let searchMatches = [];
+    let activeMatchIndex = -1;
+    let searchedQuery = "";
 
-             async function openPendingTauriFile() {
-                 const tauri = window.__TAURI__;
-                 if (!tauri || !tauri.core || !tauri.core.invoke) return;
+    function clearSearchHighlights() {
+        content.querySelectorAll("mark.md-viewer-search-match").forEach(function (mark) {
+            mark.replaceWith(...Array.from(mark.childNodes));
+        });
+        content.normalize();
+        searchMatches = [];
+        activeMatchIndex = -1;
+    }
 
-                 try {
-                     const file = await tauri.core.invoke("open_pending_file");
-                     if (file) {
-                         showContent(file.text, file.name);
-                     }
-                  } catch (err) {
-                     alert(String(err || "Could not read file."));
-                  }
-              }
+    function resetSearch() {
+        clearSearchHighlights();
+        searchedQuery = "";
+        searchInput.value = "";
+        searchStatus.textContent = "";
+    }
 
-             async function listenForTauriFileOpens() {
-                 const tauri = window.__TAURI__;
-                 if (!tauri || !tauri.event || !tauri.event.listen) return;
+    function openSearch() {
+        if (!content.classList.contains("visible") || licenseDialog.open) return;
 
-                 await tauri.event.listen("markdown-file-open-requested", function () {
-                     openPendingTauriFile();
-                  });
-              }
+        searchBar.hidden = false;
+        searchInput.focus();
+        searchInput.select();
+    }
 
-             async function showLicense() {
-                 const tauri = window.__TAURI__;
-                 if (!tauri || !tauri.core || !tauri.core.invoke) return;
+    function closeSearch() {
+        resetSearch();
+        searchBar.hidden = true;
+    }
 
-                 try {
-                     licenseText.textContent = await tauri.core.invoke("get_license_text");
-                 } catch (err) {
-                     licenseText.textContent = "Could not load the project license.";
-                 }
-                 licenseDialog.showModal();
-              }
-
-             // Drop events
-             if (FEATURE_FLAG_DRAG_AND_DROP) {
-                 dropzone.addEventListener("dragover", function (e) {
-                     e.preventDefault();
-                     dropzone.classList.add("dragover");
-                  });
-
-                 dropzone.addEventListener("dragleave", function () {
-                     dropzone.classList.remove("dragover");
-                  });
-
-                 dropzone.addEventListener("drop", function (e) {
-                     e.preventDefault();
-                     dropzone.classList.remove("dragover");
-                     const file = e.dataTransfer.files[0];
-                     readFile(file);
-                  });
-              }
-
-              // Open button
-            openBtn.addEventListener("click", function () {
-                fileInput.value = "";
-                fileInput.click();
+    function activateMatch(index) {
+        if (activeMatchIndex >= 0 && searchMatches[activeMatchIndex]) {
+            searchMatches[activeMatchIndex].parts.forEach(function (part) {
+                part.classList.remove("active");
             });
+        }
 
-            fileInput.addEventListener("change", function () {
-                readFile(fileInput.files[0]);
+        activeMatchIndex = index;
+        const activeMatch = searchMatches[activeMatchIndex];
+        activeMatch.parts.forEach(function (part) {
+            part.classList.add("active");
+        });
+        searchStatus.textContent = (activeMatchIndex + 1) + " of " + searchMatches.length;
+        activeMatch.parts[0].scrollIntoView({ behavior: "smooth", block: "center", inline: "nearest" });
+    }
+
+    function escapeRegExp(text) {
+        return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    }
+
+    function findMatches() {
+        clearSearchHighlights();
+        const query = searchInput.value;
+        if (!query.trim()) {
+            searchedQuery = "";
+            searchStatus.textContent = "Enter text to search";
+            return;
+        }
+
+        searchedQuery = query;
+        const textNodesByScope = new Map();
+        const walker = document.createTreeWalker(content, NodeFilter.SHOW_TEXT);
+        let textNode = walker.nextNode();
+        while (textNode) {
+            const scope = textNode.parentElement.closest("p, h1, h2, h3, h4, h5, h6, li, th, td, pre, blockquote") || content;
+            if (!textNodesByScope.has(scope)) textNodesByScope.set(scope, []);
+            textNodesByScope.get(scope).push(textNode);
+            textNode = walker.nextNode();
+        }
+
+        textNodesByScope.forEach(function (nodes) {
+            let combinedText = "";
+            const segments = nodes.map(function (node) {
+                const segment = { node: node, start: combinedText.length };
+                combinedText += node.nodeValue;
+                segment.end = combinedText.length;
+                return segment;
             });
+            const rangesByNode = new Map();
+            const regex = new RegExp(escapeRegExp(query), "gi");
+            let match;
 
-            licenseClose.addEventListener("click", function () {
-                licenseDialog.close();
+            while ((match = regex.exec(combinedText)) !== null) {
+                const occurrence = { parts: [] };
+                searchMatches.push(occurrence);
+                const matchEnd = match.index + match[0].length;
+
+                segments.forEach(function (segment) {
+                    const start = Math.max(match.index, segment.start);
+                    const end = Math.min(matchEnd, segment.end);
+                    if (start >= end) return;
+
+                    if (!rangesByNode.has(segment.node)) rangesByNode.set(segment.node, []);
+                    rangesByNode.get(segment.node).push({
+                        start: start - segment.start,
+                        end: end - segment.start,
+                        occurrence: occurrence
+                    });
+                });
+            }
+
+            segments.forEach(function (segment) {
+                const ranges = rangesByNode.get(segment.node);
+                if (!ranges) return;
+
+                const text = segment.node.nodeValue;
+                const fragment = document.createDocumentFragment();
+                let lastIndex = 0;
+
+                ranges.forEach(function (range) {
+                    fragment.append(document.createTextNode(text.slice(lastIndex, range.start)));
+                    const marker = document.createElement("mark");
+                    marker.className = "md-viewer-search-match";
+                    marker.textContent = text.slice(range.start, range.end);
+                    range.occurrence.parts.push(marker);
+                    fragment.append(marker);
+                    lastIndex = range.end;
+                });
+
+                fragment.append(document.createTextNode(text.slice(lastIndex)));
+                segment.node.parentNode.replaceChild(fragment, segment.node);
             });
+        });
 
-            licenseDialog.addEventListener("click", function (event) {
-                if (event.target === licenseDialog) licenseDialog.close();
-            });
+        if (searchMatches.length === 0) {
+            searchStatus.textContent = "No matches found";
+            return;
+        }
 
-            (async function () {
-                await listenForTauriFileOpens();
-                await openPendingTauriFile();
-                const tauri = window.__TAURI__;
-                if (tauri && tauri.event && tauri.event.listen) {
-                    await tauri.event.listen("show-license", showLicense);
-                }
-            })();
+        activateMatch(0);
+    }
 
-             // Global drag-and-drop (prevent default to allow dropping on page)
-             if (FEATURE_FLAG_DRAG_AND_DROP) {
-                 document.addEventListener("dragover", function (e) {
-                     e.preventDefault();
-                  });
+    function findNextMatch() {
+        if (searchMatches.length === 0 || searchedQuery !== searchInput.value) {
+            findMatches();
+            return;
+        }
 
-                 document.addEventListener("drop", function (e) {
-                     e.preventDefault();
-                  });
-               }
-        })();
+        activateMatch((activeMatchIndex + 1) % searchMatches.length);
+    }
+
+    function showContent(text, name) {
+        resetSearch();
+        dropzone.style.display = "none";
+        header.classList.add("visible");
+        content.classList.add("visible");
+        filenameEl.textContent = name || "Document";
+        content.innerHTML = window.parseMarkdown(text);
+    }
+
+    function readFile(file) {
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = function (event) {
+            showContent(event.target.result, file.name);
+        };
+        reader.onerror = function () {
+            alert("Could not read file.");
+        };
+        reader.readAsText(file);
+    }
+
+    async function openPendingTauriFile() {
+        const tauri = window.__TAURI__;
+        if (!tauri || !tauri.core || !tauri.core.invoke) return;
+
+        try {
+            const file = await tauri.core.invoke("open_pending_file");
+            if (file) showContent(file.text, file.name);
+        } catch (error) {
+            alert(String(error || "Could not read file."));
+        }
+    }
+
+    async function listenForTauriFileOpens() {
+        const tauri = window.__TAURI__;
+        if (!tauri || !tauri.event || !tauri.event.listen) return;
+
+        await tauri.event.listen("markdown-file-open-requested", function () {
+            openPendingTauriFile();
+        });
+    }
+
+    async function showLicense() {
+        const tauri = window.__TAURI__;
+        if (!tauri || !tauri.core || !tauri.core.invoke) return;
+
+        try {
+            licenseText.textContent = await tauri.core.invoke("get_license_text");
+        } catch (error) {
+            licenseText.textContent = "Could not load the project license.";
+        }
+        licenseDialog.showModal();
+    }
+
+    async function listenForTauriMenuEvents() {
+        const tauri = window.__TAURI__;
+        if (!tauri || !tauri.event || !tauri.event.listen) return;
+
+        await tauri.event.listen("show-find", openSearch);
+        await tauri.event.listen("show-license", showLicense);
+    }
+
+    if (FEATURE_FLAG_DRAG_AND_DROP) {
+        dropzone.addEventListener("dragover", function (event) {
+            event.preventDefault();
+            dropzone.classList.add("dragover");
+        });
+
+        dropzone.addEventListener("dragleave", function () {
+            dropzone.classList.remove("dragover");
+        });
+
+        dropzone.addEventListener("drop", function (event) {
+            event.preventDefault();
+            dropzone.classList.remove("dragover");
+            readFile(event.dataTransfer.files[0]);
+        });
+    }
+
+    openBtn.addEventListener("click", function () {
+        fileInput.value = "";
+        fileInput.click();
+    });
+
+    fileInput.addEventListener("change", function () {
+        readFile(fileInput.files[0]);
+    });
+
+    searchBar.addEventListener("submit", function (event) {
+        event.preventDefault();
+        findMatches();
+    });
+
+    searchInput.addEventListener("input", function () {
+        clearSearchHighlights();
+        searchedQuery = "";
+        searchStatus.textContent = "";
+    });
+
+    searchNext.addEventListener("click", findNextMatch);
+    searchClose.addEventListener("click", closeSearch);
+
+    searchBar.addEventListener("keydown", function (event) {
+        if (event.key === "Escape") {
+            event.preventDefault();
+            closeSearch();
+        }
+    });
+
+    document.addEventListener("keydown", function (event) {
+        if (
+            event.key.toLowerCase() === "f" &&
+            (isMacOS ? event.metaKey : event.ctrlKey) &&
+            !event.altKey &&
+            !event.shiftKey &&
+            content.classList.contains("visible")
+        ) {
+            event.preventDefault();
+            openSearch();
+        }
+    });
+
+    licenseClose.addEventListener("click", function () {
+        licenseDialog.close();
+    });
+
+    licenseDialog.addEventListener("click", function (event) {
+        if (event.target === licenseDialog) licenseDialog.close();
+    });
+
+    (async function () {
+        await listenForTauriFileOpens();
+        await listenForTauriMenuEvents();
+        await openPendingTauriFile();
+    })();
+
+    if (FEATURE_FLAG_DRAG_AND_DROP) {
+        document.addEventListener("dragover", function (event) {
+            event.preventDefault();
+        });
+
+        document.addEventListener("drop", function (event) {
+            event.preventDefault();
+        });
+    }
+})();

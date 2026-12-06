@@ -1,7 +1,8 @@
 # Changelog
 
-## [unreleased] - yyyy-mm-dd
+## [0.2.0] - 2026-12-06
 ### Added
+- Find text in document feature
 - Help menu entries
 ### Fixed
 - General fixes and improvements
