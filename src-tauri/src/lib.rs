@@ -1,10 +1,41 @@
 use std::{
     path::{Path, PathBuf},
+    process::Command,
     sync::Mutex,
 };
 
 use serde::Serialize;
-use tauri::{Emitter, Manager, State};
+use tauri::{
+    menu::{Menu, MenuItem, HELP_SUBMENU_ID},
+    Emitter, Manager, State,
+};
+
+const LICENSE_TEXT: &str = include_str!("../../LICENSE");
+const GITHUB_REPOSITORY_URL: &str = "https://github.com/djanicki/markdown-viewer";
+
+#[cfg(target_os = "macos")]
+fn open_github_repository() -> std::io::Result<()> {
+    Command::new("open")
+        .arg(GITHUB_REPOSITORY_URL)
+        .spawn()
+        .map(|_| ())
+}
+
+#[cfg(target_os = "windows")]
+fn open_github_repository() -> std::io::Result<()> {
+    Command::new("cmd")
+        .args(["/C", "start", "", GITHUB_REPOSITORY_URL])
+        .spawn()
+        .map(|_| ())
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn open_github_repository() -> std::io::Result<()> {
+    Command::new("xdg-open")
+        .arg(GITHUB_REPOSITORY_URL)
+        .spawn()
+        .map(|_| ())
+}
 
 #[derive(Default)]
 struct PendingFile {
@@ -65,12 +96,34 @@ fn open_pending_file(pending_file: State<'_, PendingFile>) -> Result<Option<Mark
     pending_file.read()
 }
 
+#[tauri::command]
+fn get_license_text() -> &'static str {
+    LICENSE_TEXT
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .manage(PendingFile::new(first_cli_file_path()))
-        .invoke_handler(tauri::generate_handler![open_pending_file])
+        .invoke_handler(tauri::generate_handler![open_pending_file, get_license_text])
         .setup(|app| {
+            let license_item = MenuItem::with_id(app, "license", "License", true, None::<&str>)?;
+            let repository_item = MenuItem::with_id(
+                app,
+                "github-repository",
+                "GitHub Repository",
+                true,
+                None::<&str>,
+            )?;
+            let menu = Menu::default(app.handle())?;
+            let help_menu = menu
+                .get(HELP_SUBMENU_ID)
+                .and_then(|item| item.as_submenu().cloned())
+                .ok_or_else(|| std::io::Error::other("Default Help menu is missing"))?;
+            help_menu.append(&license_item)?;
+            help_menu.append(&repository_item)?;
+            app.set_menu(menu)?;
+
             if cfg!(debug_assertions) {
                 app.handle().plugin(
                     tauri_plugin_log::Builder::default()
@@ -79,6 +132,15 @@ pub fn run() {
                 )?;
             }
             Ok(())
+        })
+        .on_menu_event(|app, event| {
+            if event.id() == "license" {
+                let _ = app.emit("show-license", ());
+            } else if event.id() == "github-repository" {
+                if let Err(error) = open_github_repository() {
+                    log::error!("Could not open GitHub repository: {error}");
+                }
+            }
         })
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

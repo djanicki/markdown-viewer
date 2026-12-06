@@ -268,3 +268,47 @@ body {
   .md-viewer-file-input {
    display: none;
 }
+
+.md-viewer-license {
+    width: min(720px, calc(100vw - 32px));
+    max-height: min(80vh, 720px);
+    margin: auto;
+    padding: 20px;
+    color: var(--text-color);
+    background: var(--bg-color);
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+}
+
+.md-viewer-license::backdrop {
+    background: rgba(0, 0, 0, 0.45);
+}
+
+.md-viewer-license-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 12px;
+}
+
+.md-viewer-license-header h2 {
+    font-size: 18px;
+}
+
+.md-viewer-license-close {
+    padding: 0 6px;
+    color: var(--text-color);
+    background: transparent;
+    border: 0;
+    cursor: pointer;
+    font-size: 24px;
+    line-height: 1;
+}
+
+.md-viewer-license pre {
+    max-height: calc(80vh - 100px);
+    overflow: auto;
+    white-space: pre-wrap;
+    font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+    font-size: 13px;
+}

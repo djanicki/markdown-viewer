@@ -26,6 +26,14 @@
         <article class="md-viewer-content" id="content"></article>
     </div>
 
+    <dialog class="md-viewer-license" id="license-dialog" aria-labelledby="license-title">
+        <div class="md-viewer-license-header">
+            <h2 id="license-title">License</h2>
+            <button class="md-viewer-license-close" id="license-close" aria-label="Close license">&times;</button>
+        </div>
+        <pre id="license-text">Loading license…</pre>
+    </dialog>
+
       <input type="file" accept=".md,.markdown,.txt" class="md-viewer-file-input" id="file-input">
 
         <script src="parser.js"></script>
