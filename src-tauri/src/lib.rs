@@ -22,11 +22,16 @@ impl PendingFile {
         *self.path.lock().expect("pending file state poisoned") = Some(path);
     }
 
-    fn take(&self) -> Option<PathBuf> {
-        self.path
-            .lock()
-            .expect("pending file state poisoned")
-            .take()
+    fn read(&self) -> Result<Option<MarkdownFile>, String> {
+        let mut pending = self.path.lock().expect("pending file state poisoned");
+        let Some(path) = pending.as_ref() else {
+            return Ok(None);
+        };
+
+        // Keep the path available if reading fails so a later attempt can retry.
+        let file = read_markdown_file(path)?;
+        *pending = None;
+        Ok(Some(file))
     }
 }
 
@@ -57,10 +62,7 @@ fn read_markdown_file(path: &Path) -> Result<MarkdownFile, String> {
 
 #[tauri::command]
 fn open_pending_file(pending_file: State<'_, PendingFile>) -> Result<Option<MarkdownFile>, String> {
-    pending_file
-        .take()
-        .map(|path| read_markdown_file(&path))
-        .transpose()
+    pending_file.read()
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]

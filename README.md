@@ -1,4 +1,4 @@
-# Markdown Viewer
+# Code3M Markdown Viewer
 
 A simple, lightweight desktop application for viewing Markdown files with rich rendering support. Built as a standalone, offline-first application that works across macOS, Windows, and Linux.
 
@@ -6,7 +6,7 @@ A simple, lightweight desktop application for viewing Markdown files with rich r
 
 - Render Markdown files with support for headings, bold/italic/strikethrough, code blocks, lists, blockquotes, tables, horizontal rules, links, and images
 - Offline-by-default — no external network requests, fully self-contained
-- Light and dark mode theming via CSS custom properties
+- Lightweight styling with CSS custom properties
 - Clean, minimal UI with a header bar and content area
 
 ## Technology Stack
@@ -46,16 +46,11 @@ Also install:
 
 ## Getting Started
 
-1. **Install dependencies**
+1. **Install the Tauri CLI**
 
     ```bash
-    cargo tauri init
+    cargo install tauri-cli --version "^2"
     ```
-
-   When prompted, use the following values:
-    - App name: `Markdown Viewer`
-    - Identifier: `com.markdownviewer.app`
-    - Dev URL: leave blank (the frontend is served from static files in `src/`)
 
 2. **Install Node.js dependencies**
 

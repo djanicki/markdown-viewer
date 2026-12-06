@@ -25,10 +25,20 @@
     }
 
     function parseInlineText(text) {
+        // Escape source text before adding any markup so raw HTML in a Markdown
+        // document is always displayed as text.
+        text = escapeHtml(text);
+
         // Images ![alt](src)
-        text = text.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, '<img src="$2" alt="$1">');
+        text = text.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, function (_, alt, src) {
+            var safeSrc = safeUrl(src, true);
+            return safeSrc === null ? "" : '<img src="' + safeSrc + '" alt="' + alt + '">';
+        });
         // Links [text](url)
-        text = text.replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2">$1</a>');
+        text = text.replace(/\[([^\]]+)\]\(([^)]+)\)/g, function (_, label, href) {
+            var safeHref = safeUrl(href, false);
+            return safeHref === null ? label : '<a href="' + safeHref + '" rel="noopener noreferrer">' + label + '</a>';
+        });
         // Bold + Italic ***text*** or ___text___
         text = text.replace(/\*\*\*(.+?)\*\*\*/g, "<strong><em>$1</em></strong>");
         text = text.replace(/___(.+?)___/g, "<strong><em>$1</em></strong>");
@@ -43,45 +53,54 @@
         return text;
     }
 
-    function parseList(lines, startIndex) {
-        var result = { html: "", newIndex: startIndex };
-        var isOrdered = lines[startIndex] && /^(\s*)(\d+)\.\s/.test(lines[startIndex]);
-        if (!isOrdered) {
-            if (!lines[startIndex] || !/^\s*[-+*]\s/.test(lines[startIndex])) return result;
+    function safeUrl(value, isImage) {
+        var url = value.trim();
+        var normalized = url.replace(/[\u0000-\u0020\u007f]/g, "");
+
+        // Disallow protocol-relative URLs and every explicit scheme except
+        // ordinary web/mail links. Images remain local to avoid remote fetches.
+        if (normalized.startsWith("//")) return null;
+        var scheme = /^([a-z][a-z0-9+.-]*):/i.exec(normalized);
+        if (scheme) {
+            var allowed = isImage ? [] : ["http", "https", "mailto"];
+            if (!allowed.includes(scheme[1].toLowerCase())) return null;
         }
 
-        var tag = isOrdered ? "ol" : "ul";
+        return url;
+    }
+
+    function parseList(lines, startIndex) {
+        var marker = /^(\s*)([-+*]|\d+\.)\s+(.*)$/.exec(lines[startIndex] || "");
+        if (!marker) return { html: "", newIndex: startIndex };
+        var indent = marker[1].length;
+        var tag = /^\d/.test(marker[2]) ? "ol" : "ul";
         var items = [];
         var i = startIndex;
         while (i < lines.length) {
-            var line = lines[i];
-            if (!line.trim()) {
-                // Allow blank lines within lists only if followed by more list items
-                if (i + 1 >= lines.length || !lines[i + 1].trim()) break;
-                // check if next non-empty line continues the list
-                var k = i + 1;
-                while (k < lines.length && !lines[k].trim()) k++;
-                if (k >= lines.length) break;
-                var nextMatched = isOrdered ? /^\s*\d+\.\s/.test(lines[k]) : /^\s*[-+*]\s/.test(lines[k]);
-                if (!nextMatched) break;
-                i++;
+            var current = /^(\s*)([-+*]|\d+\.)\s+(.*)$/.exec(lines[i]);
+            if (!current || current[1].length < indent) break;
+            if (current[1].length > indent) {
+                var nested = parseList(lines, i);
+                if (!items.length || !nested.html) break;
+                items[items.length - 1] = items[items.length - 1].replace(/<\/li>$/, nested.html + "</li>");
+                i = nested.newIndex;
                 continue;
             }
-            if (isOrdered ? !/^\s*\d+\.\s/.test(line) : !/^\s*[-+*]\s/.test(line)) break;
-            var indent = line.match(/^(\s*)/)[1].length;
-            // Only break on indentation when we encounter a different list type
-            // (e.g., unordered items inside a ordered list) — same-type indented
-            // items are added to the current list to avoid an infinite loop
-            if (indent > 0 && isOrdered && /^\s*[-+*]\s/.test(line)) break;
-            var content = isOrdered ? line.replace(/^\s*\d+\.\s/, "") : /^(\s*)[-+*]\s/.exec(line)[0].length > 0 ? line.replace(/^\s*[-+*]\s/, "") : line;
-            content = content.trim();
-            items.push("<li>" + parseInlineText(content) + "</li>");
+            if ((/^\d/.test(current[2]) ? "ol" : "ul") !== tag) break;
+            items.push("<li>" + parseInline(current[3]));
             i++;
+            while (i < lines.length && /^\s{2,}\S/.test(lines[i]) && !/^\s{2,}(?:[-+*]|\d+\.)\s+/.test(lines[i])) {
+                items[items.length - 1] += " " + parseInline(lines[i].trim());
+                i++;
+            }
+            items[items.length - 1] += "</li>";
         }
+        return { html: "<" + tag + ">" + items.join("") + "</" + tag + ">", newIndex: i };
+    }
 
-        result.html = "<" + tag + ">" + items.join("") + "</" + tag + ">";
-        result.newIndex = i;
-        return result;
+    function splitTableRow(row) {
+        row = row.trim().replace(/^\|/, "").replace(/\|$/, "");
+        return row.split(/(?<!\\)\|/).map(function (cell) { return cell.replace(/\\\|/g, "|").trim(); });
     }
 
     function parseMarkdown(src) {
@@ -127,9 +146,9 @@
             // Headings
             var headingMatch = /^#{1,6}\s+(.*)/.exec(line);
             if (headingMatch) {
-                var level = headingMatch[1].match(/^({+)/) ? headingMatch[1].length : 1;
                 var text = line.replace(/^#{1,6}\s+/, "").replace(/\s+#+\s*$/, "");
-                html.push("<h" + Math.min(6, Math.max(1, line.match(/^#{1,6}/)[0].length) + 0) + ">" + parseInlineText(text) + "</h" + Math.min(6, Math.max(1, line.match(/^#{1,6}/)[0].length)) + ">");
+                var headingLevel = line.match(/^#{1,6}/)[0].length;
+                html.push("<h" + headingLevel + ">" + parseInline(text) + "</h" + headingLevel + ">");
                 i++;
                 continue;
             }
@@ -154,7 +173,7 @@
             }
 
             // Tables
-            if (line.includes("|") && i + 1 < lines.length && /^\s*[\|:\- ]+\s*$/.test(lines[i + 1])) {
+            if (line.includes("|") && i + 1 < lines.length && /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/.test(lines[i + 1])) {
                 var tableLines = [];
                 while (i < lines.length && lines[i].includes("|")) {
                     tableLines.push(lines[i]);
@@ -163,16 +182,16 @@
 
                 // first line is table header, second line is separator
                 if (tableLines.length >= 2) {
-                    var headers = tableLines[0].split("|").slice(1, -1).map(function (h) { return h.trim(); });
-                    var cells = tableLines[1].split("|").slice(1, -1);
-                    if (cells.every(function (c) { return /^[\s\-:]+$/.test(c); })) {
+                    var headers = splitTableRow(tableLines[0]);
+                    var cells = splitTableRow(tableLines[1]);
+                    if (cells.length === headers.length && cells.every(function (c) { return /^:?-+:?$/.test(c); })) {
                         var ths = [];
                         for (var h = 0; h < headers.length; h++) {
-                            ths.push("<th>" + parseInlineText(headers[h]) + "</th>");
+                            ths.push("<th>" + parseInline(headers[h]) + "</th>");
                         }
                         var rows = [];
                         for (var r = 2; r < tableLines.length; r++) {
-                            var vals = tableLines[r].split("|").slice(1, -1);
+                            var vals = splitTableRow(tableLines[r]);
                             var tr = "<tr>";
                             for (var c = 0; c < Math.max(ths.length, vals.length); c++) {
                                 tr += "<td>" + (vals[c] ? parseInlineText(vals[c].trim()) : "") + "</td>";
@@ -207,7 +226,7 @@
                 i++;
             }
             if (paraLines.length > 0) {
-                html.push("<p>" + parseInlineText(paraLines.join(" ")) + "</p>");
+                html.push("<p>" + parseInline(paraLines.join(" ")) + "</p>");
             }
         }
 
