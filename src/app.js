@@ -8,6 +8,9 @@
              const filenameEl = document.getElementById("filename");
              const fileInput = document.getElementById("file-input");
              const openBtn = document.getElementById("open-btn");
+             const licenseDialog = document.getElementById("license-dialog");
+             const licenseText = document.getElementById("license-text");
+             const licenseClose = document.getElementById("license-close");
 
              function showContent(text, name) {
                  dropzone.style.display = "none";
@@ -52,6 +55,18 @@
                   });
               }
 
+             async function showLicense() {
+                 const tauri = window.__TAURI__;
+                 if (!tauri || !tauri.core || !tauri.core.invoke) return;
+
+                 try {
+                     licenseText.textContent = await tauri.core.invoke("get_license_text");
+                 } catch (err) {
+                     licenseText.textContent = "Could not load the project license.";
+                 }
+                 licenseDialog.showModal();
+              }
+
              // Drop events
              if (FEATURE_FLAG_DRAG_AND_DROP) {
                  dropzone.addEventListener("dragover", function (e) {
@@ -81,9 +96,21 @@
                 readFile(fileInput.files[0]);
             });
 
+            licenseClose.addEventListener("click", function () {
+                licenseDialog.close();
+            });
+
+            licenseDialog.addEventListener("click", function (event) {
+                if (event.target === licenseDialog) licenseDialog.close();
+            });
+
             (async function () {
                 await listenForTauriFileOpens();
                 await openPendingTauriFile();
+                const tauri = window.__TAURI__;
+                if (tauri && tauri.event && tauri.event.listen) {
+                    await tauri.event.listen("show-license", showLicense);
+                }
             })();
 
              // Global drag-and-drop (prevent default to allow dropping on page)
