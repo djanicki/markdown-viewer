@@ -28,8 +28,11 @@ This project was created as an experiment to explore the capabilities of 100% lo
 ### Windows
 
 - [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with the **"Desktop development with C++"** workload
+- Microsoft Edge [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/), required by Tauri to render the app. It is included with Windows 10 version 1803 and later, and Windows 11.
 - [Rust toolchain](https://rustup.rs/) (recommended via `rustup`)
 - [Node.js](https://nodejs.org/) v18 or later
+
+If an MSI build fails with a `light.exe` error, make sure the optional **VBScript** Windows feature is enabled. See the [Tauri Windows prerequisites](https://v2.tauri.app/start/prerequisites/) for details.
 
 ### Linux
 

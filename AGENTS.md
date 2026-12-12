@@ -16,6 +16,7 @@ Markdown Viewer is a simple, lightweight desktop application for viewing Markdow
 - Node.js (v18+, used by Tauri CLI)
 - **macOS:** Xcode CLI tools (`xcode-select --install`)
 - **Windows:** Visual Studio Build Tools with the "Desktop development with C++" workload
+- **Windows:** Microsoft Edge WebView2 Runtime (included with Windows 10 version 1803 and later, and Windows 11)
 - **Linux:** `libsoup-3.0`, `webkit2gtk-4.1`, and other system deps — see [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/)
 
 ## File Structure Conventions
