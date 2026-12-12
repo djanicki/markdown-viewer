@@ -7,7 +7,7 @@ use std::{
 use serde::Serialize;
 use tauri::{
     menu::{Menu, MenuItem, HELP_SUBMENU_ID},
-    Emitter, Manager, State,
+    AppHandle, Emitter, Manager, Runtime, State,
 };
 
 const LICENSE_TEXT: &str = include_str!("../../LICENSE");
@@ -79,6 +79,28 @@ fn first_cli_file_path() -> Option<PathBuf> {
         .find(|path| path.is_file())
 }
 
+#[cfg(target_os = "windows")]
+fn second_instance_file_path(args: Vec<String>, working_directory: String) -> Option<PathBuf> {
+    let working_directory = PathBuf::from(working_directory);
+
+    args.into_iter()
+        .skip(1)
+        .map(PathBuf::from)
+        .map(|path| {
+            if path.is_absolute() {
+                path
+            } else {
+                working_directory.join(path)
+            }
+        })
+        .find(|path| path.is_file())
+}
+
+fn request_file_open<R: Runtime>(app_handle: &AppHandle<R>, path: PathBuf) {
+    app_handle.state::<PendingFile>().set(path);
+    let _ = app_handle.emit("markdown-file-open-requested", ());
+}
+
 fn read_markdown_file(path: &Path) -> Result<MarkdownFile, String> {
     let text = std::fs::read_to_string(path)
         .map_err(|err| format!("Could not read {}: {err}", path.display()))?;
@@ -103,17 +125,27 @@ fn get_license_text() -> &'static str {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         .manage(PendingFile::new(first_cli_file_path()))
-        .invoke_handler(tauri::generate_handler![open_pending_file, get_license_text])
+        .invoke_handler(tauri::generate_handler![
+            open_pending_file,
+            get_license_text
+        ]);
+
+    #[cfg(target_os = "windows")]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
+        if let Some(path) = second_instance_file_path(args, cwd) {
+            request_file_open(app, path);
+        }
+
+        if let Some(window) = app.get_webview_window("main") {
+            let _ = window.set_focus();
+        }
+    }));
+
+    builder
         .setup(|app| {
-            let find_item = MenuItem::with_id(
-                app,
-                "find",
-                "Find...",
-                true,
-                Some("CmdOrCtrl+F"),
-            )?;
+            let find_item = MenuItem::with_id(app, "find", "Find...", true, Some("CmdOrCtrl+F"))?;
             let license_item = MenuItem::with_id(app, "license", "License", true, None::<&str>)?;
             let repository_item = MenuItem::with_id(
                 app,
@@ -162,11 +194,11 @@ pub fn run() {
         })
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
-        .run(|app_handle, event| {
-            if let tauri::RunEvent::Opened { urls } = event {
+        .run(|app_handle, _event| {
+            #[cfg(any(target_os = "macos", target_os = "ios", target_os = "android"))]
+            if let tauri::RunEvent::Opened { urls } = _event {
                 if let Some(path) = urls.iter().find_map(|url| url.to_file_path().ok()) {
-                    app_handle.state::<PendingFile>().set(path);
-                    let _ = app_handle.emit("markdown-file-open-requested", ());
+                    request_file_open(app_handle, path);
                 }
             }
         });
