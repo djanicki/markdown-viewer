@@ -164,14 +164,105 @@
         activateMatch((activeMatchIndex + 1) % searchMatches.length);
     }
 
-    function showContent(text, name) {
+    function navigateToAnchor(fragment) {
+        if (!fragment) return;
+
+        let id = fragment.replace(/^#/, "");
+        try {
+            id = decodeURIComponent(id);
+        } catch (error) {
+            // Use the original fragment when it contains malformed encoding.
+        }
+
+        const normalizedId = id.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+        const target = Array.from(content.querySelectorAll("[id]")).find(function (element) {
+            return element.id === id || element.id.normalize("NFD").replace(/[\u0300-\u036f]/g, "") === normalizedId;
+        });
+        if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+
+    function showContent(text, name, fragment) {
         resetSearch();
         dropzone.style.display = "none";
         header.classList.add("visible");
         content.classList.add("visible");
         filenameEl.textContent = name || "Document";
         content.innerHTML = window.parseMarkdown(text);
+        navigateToAnchor(fragment);
     }
+
+    async function openTauriFileDialog() {
+        const tauri = window.__TAURI__;
+        if (!tauri || !tauri.dialog || !tauri.dialog.open) return;
+
+        try {
+            const path = await tauri.dialog.open({
+                multiple: false,
+                directory: false,
+                filters: [{ name: "Markdown", extensions: ["md", "markdown", "txt"] }]
+            });
+            if (typeof path !== "string") return;
+
+            const file = await tauri.core.invoke("open_markdown_file", { path: path });
+            showContent(file.text, file.name);
+        } catch (error) {
+            alert(String(error || "Could not open file."));
+        }
+    }
+
+    content.addEventListener("click", async function (event) {
+        const target = event.target;
+        if (!(target instanceof Element)) return;
+
+        const link = target.closest("a[href]");
+        if (!link || !content.contains(link)) return;
+
+        const href = link.getAttribute("href") || "";
+        if (!href) return;
+
+        const schemeMatch = /^([a-z][a-z0-9+.-]*):/i.exec(href);
+        const scheme = schemeMatch ? schemeMatch[1].toLowerCase() : "";
+        const opener = window.__TAURI__ && window.__TAURI__.opener;
+        if (scheme === "http" || scheme === "https" || scheme === "mailto") {
+            if (!opener || !opener.openUrl) return;
+
+            event.preventDefault();
+            try {
+                await opener.openUrl(link.href);
+            } catch (error) {
+                alert("Could not open link: " + String(error || "Unknown error."));
+            }
+            return;
+        }
+
+        if (href.startsWith("#")) {
+            event.preventDefault();
+            navigateToAnchor(href);
+            return;
+        }
+
+        const tauri = window.__TAURI__;
+        if (!tauri || !tauri.core || !tauri.core.invoke) return;
+
+        event.preventDefault();
+        const hashIndex = href.indexOf("#");
+        const encodedPath = hashIndex === -1 ? href : href.slice(0, hashIndex);
+        const fragment = hashIndex === -1 ? "" : href.slice(hashIndex + 1);
+        let relativePath;
+        try {
+            relativePath = decodeURIComponent(encodedPath);
+        } catch (error) {
+            alert("Could not open link: invalid path encoding.");
+            return;
+        }
+
+        try {
+            const file = await tauri.core.invoke("open_local_link", { relativePath: relativePath });
+            if (file) showContent(file.text, file.name, fragment);
+        } catch (error) {
+            alert("Could not open link: " + String(error || "Unknown error."));
+        }
+    });
 
     function readFile(file) {
         if (!file) return;
@@ -245,7 +336,12 @@
 
     openBtn.addEventListener("click", function () {
         fileInput.value = "";
-        fileInput.click();
+        const tauri = window.__TAURI__;
+        if (tauri && tauri.dialog && tauri.dialog.open) {
+            openTauriFileDialog();
+        } else {
+            fileInput.click();
+        }
     });
 
     fileInput.addEventListener("change", function () {

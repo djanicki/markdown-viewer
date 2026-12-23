@@ -34,10 +34,14 @@
             var safeSrc = safeUrl(src, true);
             return safeSrc === null ? "" : '<img src="' + safeSrc + '" alt="' + alt + '">';
         });
-        // Links [text](url)
-        text = text.replace(/\[([^\]]+)\]\(([^)]+)\)/g, function (_, label, href) {
-            var safeHref = safeUrl(href, false);
-            return safeHref === null ? label : '<a href="' + safeHref + '" rel="noopener noreferrer">' + label + '</a>';
+        // Links [text](url "optional title")
+        text = text.replace(/\[([^\]]+)\]\(([^)\s]+)(?:\s+(?:&quot;([\s\S]*?)&quot;|'([^']*)'|\(([^)]*)\)))?\)/g, function (_, label, href, doubleQuotedTitle, singleQuotedTitle, parenthesizedTitle) {
+            const safeHref = safeUrl(href, false);
+            if (safeHref === null) return label;
+
+            const title = doubleQuotedTitle ?? singleQuotedTitle ?? parenthesizedTitle;
+            const tooltip = title ? title + " — " + safeHref : safeHref;
+            return '<a href="' + safeHref + '" title="' + tooltip + '" rel="noopener noreferrer">' + label + '</a>';
         });
         // Bold + Italic ***text*** or ___text___
         text = text.replace(/\*\*\*(.+?)\*\*\*/g, "<strong><em>$1</em></strong>");
@@ -67,6 +71,26 @@
         }
 
         return url;
+    }
+
+    function headingSlug(text, usedSlugs) {
+        let slug = text
+            .replace(/!\[([^\]]*)\]\([^)]+\)/g, "$1")
+            .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+            .replace(/[`*_~]/g, "")
+            .toLowerCase()
+            .replace(/[^a-z0-9\u00c0-\u024f\u1e00-\u1eff -]/g, "")
+            .trim()
+            .replace(/[\s-]+/g, "-");
+
+        if (!slug) slug = "section";
+        let candidate = slug;
+        let suffix = 1;
+        while (usedSlugs[candidate]) {
+            candidate = slug + "-" + suffix++;
+        }
+        usedSlugs[candidate] = true;
+        return candidate;
     }
 
     function parseList(lines, startIndex) {
@@ -103,7 +127,8 @@
         return row.split(/(?<!\\)\|/).map(function (cell) { return cell.replace(/\\\|/g, "|").trim(); });
     }
 
-    function parseMarkdown(src) {
+    function parseMarkdown(src, usedHeadingSlugs) {
+        usedHeadingSlugs = usedHeadingSlugs || Object.create(null);
         var lines = src.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n");
         var html = [];
         var i = 0;
@@ -148,7 +173,8 @@
             if (headingMatch) {
                 var text = line.replace(/^#{1,6}\s+/, "").replace(/\s+#+\s*$/, "");
                 var headingLevel = line.match(/^#{1,6}/)[0].length;
-                html.push("<h" + headingLevel + ">" + parseInline(text) + "</h" + headingLevel + ">");
+                const headingId = headingSlug(text, usedHeadingSlugs);
+                html.push('<h' + headingLevel + ' id="' + headingId + '">' + parseInline(text) + "</h" + headingLevel + ">");
                 i++;
                 continue;
             }
@@ -167,7 +193,7 @@
                     quoteLines.push(lines[i].replace(/^&gt;\s?/, "").replace(/^\>\s?/, ""));
                     i++;
                 }
-                var quoteContent = parseMarkdown(quoteLines.join("\n"));
+                var quoteContent = parseMarkdown(quoteLines.join("\n"), usedHeadingSlugs);
                 html.push("<blockquote>" + quoteContent + "</blockquote>");
                 continue;
             }

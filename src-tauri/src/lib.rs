@@ -9,6 +9,7 @@ use tauri::{
     menu::{Menu, MenuItem, HELP_SUBMENU_ID},
     AppHandle, Emitter, Manager, Runtime, State,
 };
+use tauri_plugin_opener::OpenerExt;
 
 const LICENSE_TEXT: &str = include_str!("../../LICENSE");
 const GITHUB_REPOSITORY_URL: &str = "https://github.com/djanicki/markdown-viewer";
@@ -40,12 +41,14 @@ fn open_github_repository() -> std::io::Result<()> {
 #[derive(Default)]
 struct PendingFile {
     path: Mutex<Option<PathBuf>>,
+    current_path: Mutex<Option<PathBuf>>,
 }
 
 impl PendingFile {
     fn new(path: Option<PathBuf>) -> Self {
         Self {
             path: Mutex::new(path),
+            current_path: Mutex::new(None),
         }
     }
 
@@ -60,9 +63,38 @@ impl PendingFile {
         };
 
         // Keep the path available if reading fails so a later attempt can retry.
-        let file = read_markdown_file(path)?;
+        let file = self.read_path(path.clone())?;
         *pending = None;
         Ok(Some(file))
+    }
+
+    fn read_path(&self, path: PathBuf) -> Result<MarkdownFile, String> {
+        let path = std::fs::canonicalize(&path)
+            .map_err(|error| format!("Could not open {}: {error}", path.display()))?;
+        let file = read_markdown_file(&path)?;
+        *self
+            .current_path
+            .lock()
+            .expect("current file state poisoned") = Some(path);
+        Ok(file)
+    }
+
+    fn resolve_relative_path(&self, link: &str) -> Result<PathBuf, String> {
+        let current_path = self
+            .current_path
+            .lock()
+            .expect("current file state poisoned")
+            .clone()
+            .ok_or_else(|| "Could not resolve link without an open file.".to_string())?;
+        let parent = current_path
+            .parent()
+            .ok_or_else(|| "Could not resolve link from the current file.".to_string())?;
+        let relative_path = Path::new(link);
+        if relative_path.is_absolute() {
+            return Err("Only relative file links are supported.".to_string());
+        }
+
+        Ok(parent.join(relative_path))
     }
 }
 
@@ -119,6 +151,42 @@ fn open_pending_file(pending_file: State<'_, PendingFile>) -> Result<Option<Mark
 }
 
 #[tauri::command]
+fn open_markdown_file(
+    path: String,
+    pending_file: State<'_, PendingFile>,
+) -> Result<MarkdownFile, String> {
+    pending_file.read_path(PathBuf::from(path))
+}
+
+#[tauri::command]
+fn open_local_link(
+    relative_path: String,
+    app: AppHandle,
+    pending_file: State<'_, PendingFile>,
+) -> Result<Option<MarkdownFile>, String> {
+    let path = pending_file.resolve_relative_path(&relative_path)?;
+    let path = std::fs::canonicalize(&path)
+        .map_err(|error| format!("Could not open {}: {error}", path.display()))?;
+    let is_markdown = path
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| {
+            extension.eq_ignore_ascii_case("md")
+                || extension.eq_ignore_ascii_case("markdown")
+                || extension.eq_ignore_ascii_case("txt")
+        });
+
+    if is_markdown {
+        return pending_file.read_path(path).map(Some);
+    }
+
+    app.opener()
+        .open_path(path.to_string_lossy().into_owned(), None::<&str>)
+        .map_err(|error| error.to_string())?;
+    Ok(None)
+}
+
+#[tauri::command]
 fn get_license_text() -> &'static str {
     LICENSE_TEXT
 }
@@ -126,9 +194,13 @@ fn get_license_text() -> &'static str {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
         .manage(PendingFile::new(first_cli_file_path()))
         .invoke_handler(tauri::generate_handler![
             open_pending_file,
+            open_markdown_file,
+            open_local_link,
             get_license_text
         ]);
 
